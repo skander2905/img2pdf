@@ -67,6 +67,13 @@
           <option value="added">Dans l'ordre d'ajout</option>
         </select>
       </label>
+      <label class="field">Compression
+        <select id="quality">
+          <option value="96,0.6">Forte (fichier léger)</option>
+          <option value="150,0.8" selected>Moyenne</option>
+          <option value="220,0.92">Faible (meilleure qualité)</option>
+        </select>
+      </label>
       <button id="go" disabled>Générer le PDF</button>
     </div>
 
@@ -138,6 +145,7 @@ goBtn.addEventListener('click', async () => {
   const margin = parseFloat(document.getElementById('margin').value) || 0;
   const orient = document.getElementById('orient').value;
   const order  = document.getElementById('order').value;
+  const [dpi, jpegQ] = document.getElementById('quality').value.split(',').map(Number);
 
   const pageW = orient === 'l' ? A4.h : A4.w;
   const pageH = orient === 'l' ? A4.w : A4.h;
@@ -147,7 +155,7 @@ goBtn.addEventListener('click', async () => {
   let items = files.slice();
   if (order === 'name') items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
-  const pdf = new jsPDF({ orientation: orient, unit: 'mm', format: 'a4' });
+  const pdf = new jsPDF({ orientation: orient, unit: 'mm', format: 'a4', compress: true });
 
   for (let i = 0; i < items.length; i++) {
     statusEl.textContent = `Ajout ${i + 1} / ${items.length} : ${items[i].name}`;
@@ -156,13 +164,13 @@ goBtn.addEventListener('click', async () => {
       const img = await loadImage(items[i].url);
       // Draw onto a canvas to normalize format -> JPEG (smaller, universal).
       const canvas = document.createElement('canvas');
-      // Cap resolution so big images don't bloat the PDF (~150 dpi of inner area).
-      const px = mm => Math.round(mm / 25.4 * 150);
+      // Cap resolution so big images don't bloat the PDF (chosen dpi of inner area).
+      const px = mm => Math.round(mm / 25.4 * dpi);
       canvas.width = px(innerW); canvas.height = px(innerH);
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);  // STRETCH (ratio ignorée)
-      const data = canvas.toDataURL('image/jpeg', 0.9);
+      const data = canvas.toDataURL('image/jpeg', jpegQ);
       if (i > 0) pdf.addPage('a4', orient);
       pdf.addImage(data, 'JPEG', margin, margin, innerW, innerH);
     } catch (err) {
@@ -171,8 +179,13 @@ goBtn.addEventListener('click', async () => {
   }
 
   statusEl.textContent = 'Enregistrement du PDF…';
-  pdf.save('images.pdf');
-  statusEl.textContent = `Terminé — ${items.length} page(s) exportée(s).`;
+  // ponytail: save the blob we already built instead of pdf.save(), which re-serializes the whole doc.
+  const blob = pdf.output('blob');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'images.pdf'; a.click();
+  URL.revokeObjectURL(a.href);
+  const size = blob.size > 1048576 ? `${(blob.size / 1048576).toFixed(1)} Mo` : `${Math.round(blob.size / 1024)} Ko`;
+  statusEl.textContent = `Terminé — ${items.length} page(s), ${size}.`;
   goBtn.disabled = false;
 });
 </script>
