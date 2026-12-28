@@ -3,92 +3,120 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Images → PDF A4</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<title>Imprimer des photos</title>
+<meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-title" content="Imprimer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
   :root { --accent: #4f46e5; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
     margin: 0; background: #f5f5f7; color: #1d1d1f;
-    display: flex; flex-direction: column; align-items: center; padding: 32px 16px;
+    display: flex; flex-direction: column; align-items: center; padding: 24px 16px;
   }
-  h1 { font-size: 22px; margin: 0 0 24px; }
-  .card { background: #fff; border-radius: 14px; padding: 24px; width: 100%; max-width: 720px;
-          box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-  #drop {
-    border: 2px dashed #c7c7cc; border-radius: 12px; padding: 40px; text-align: center;
-    cursor: pointer; transition: .15s; color: #6e6e73;
-  }
-  #drop.over { border-color: var(--accent); background: #eef0ff; color: var(--accent); }
-  .controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin: 20px 0; }
+  h1 { font-size: 24px; margin: 8px 0 20px; }
+  .card { background: #fff; border-radius: 16px; padding: 20px; width: 100%; max-width: 520px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.08); display: flex; flex-direction: column; gap: 16px; }
+  .card.over { outline: 3px dashed var(--accent); }
+  button { font: inherit; cursor: pointer; border-radius: 14px; border: 2px solid var(--accent);
+           background: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .35; cursor: default; }
+  button.alt { background: #fff; color: var(--accent); }
+  button.big { width: 100%; padding: 20px; font-size: 21px; }
+  button.link { border: 0; background: none; color: #6e6e73; font-weight: 400; font-size: 15px;
+                text-decoration: underline; padding: 6px; align-self: center; }
+  #list { list-style: none; padding: 0; margin: 0; display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(96px,1fr)); gap: 10px; }
+  #list:empty { display: none; }
+  #list li { position: relative; border-radius: 10px; overflow: hidden; background: #fafafa; }
+  #list img { width: 100%; height: 96px; object-fit: cover; display: block; }
+  #list .x { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.65); color: #fff;
+             width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 50%;
+             cursor: pointer; font-size: 18px; }
+  #status { text-align: center; font-size: 16px; color: #6e6e73; }
+  #status:empty { display: none; }
+  details { font-size: 15px; color: #6e6e73; }
+  summary { cursor: pointer; text-align: center; padding: 6px; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-  .field input, .field select { padding: 7px 9px; border: 1px solid #d2d2d7; border-radius: 8px; font-size: 14px; }
-  .field input[type=number] { width: 90px; }
-  button {
-    background: var(--accent); color: #fff; border: 0; border-radius: 9px;
-    padding: 11px 20px; font-size: 15px; font-weight: 600; cursor: pointer;
+  .field input, .field select { padding: 9px; border: 1px solid #d2d2d7; border-radius: 8px; font-size: 15px; width: 100%; }
+  #go { grid-column: 1 / -1; padding: 12px; font-size: 16px; }
+  .below { width: 100%; max-width: 520px; margin-top: 16px; text-align: center; font-size: 15px; color: #6e6e73; }
+  #install { width: 100%; padding: 14px; font-size: 17px; }
+  #sheets { display: none; }
+  @media print {
+    body { display: block; padding: 0; background: #fff; }
+    body > :not(#sheets) { display: none !important; }
+    #sheets { display: block; }
+    .page { position: relative; width: 100%; overflow: hidden; break-after: page; break-inside: avoid; }
+    .page:last-child { break-after: auto; }
+    .page img { position: absolute; top: var(--m); left: var(--m);
+                width: calc(100% - 2 * var(--m)); height: calc(100% - 2 * var(--m)); }
   }
-  button:disabled { opacity: .5; cursor: default; }
-  #list { list-style: none; padding: 0; margin: 16px 0 0; display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(90px,1fr)); gap: 10px; }
-  #list li { position: relative; border: 1px solid #e5e5ea; border-radius: 8px; overflow: hidden; background:#fafafa; }
-  #list img { width: 100%; height: 90px; object-fit: cover; display: block; }
-  #list .n { position: absolute; top: 3px; left: 3px; background: rgba(0,0,0,.6); color:#fff;
-             font-size: 11px; padding: 1px 6px; border-radius: 6px; }
-  #list .x { position: absolute; top: 3px; right: 3px; background: rgba(0,0,0,.6); color:#fff;
-             width: 18px; height:18px; line-height:18px; text-align:center; border-radius: 50%; cursor:pointer; font-size:12px; }
-  #status { margin-top: 14px; font-size: 14px; color: #6e6e73; min-height: 20px; }
 </style>
+<style id="pageCss"></style>
 </head>
 <body>
-  <h1>Images → PDF A4</h1>
+  <h1>Imprimer des photos</h1>
 
-  <div class="card">
-    <div id="drop">
-      <strong>Cliquez pour choisir des images</strong> ou glissez-déposez-les ici<br>
-      <small>JPG, PNG, WEBP, GIF, BMP — des centaines à la fois, aucun problème</small>
-      <input id="file" type="file" accept="image/*" multiple hidden>
-    </div>
+  <main class="card" id="card">
+    <button id="pick" class="big">Choisir les photos</button>
+    <input id="file" type="file" accept="image/*" multiple hidden>
 
-    <div class="controls">
-      <label class="field">Marge (mm)
-        <input id="margin" type="number" value="3" min="0" max="50" step="0.5">
-      </label>
-      <label class="field">Orientation
-        <select id="orient">
-          <option value="p">Portrait</option>
-          <option value="l">Paysage</option>
-        </select>
-      </label>
-      <label class="field">Ordre
-        <select id="order">
-          <option value="name">Par nom de fichier</option>
-          <option value="added">Dans l'ordre d'ajout</option>
-        </select>
-      </label>
-      <label class="field">Compression
-        <select id="quality">
-          <option value="96,0.6">Forte (fichier léger)</option>
-          <option value="150,0.8" selected>Moyenne</option>
-          <option value="220,0.92">Faible (meilleure qualité)</option>
-        </select>
-      </label>
-      <button id="go" disabled>Générer le PDF</button>
-    </div>
-
-    <div id="status"></div>
     <ul id="list"></ul>
+
+    <button id="print" class="big" disabled>Imprimer</button>
+    <div id="status"></div>
+    <button id="clear" class="link" hidden>Tout effacer</button>
+
+    <details>
+      <summary>Options</summary>
+      <div class="controls">
+        <label class="field">Marge (mm)
+          <input id="margin" type="number" value="3" min="0" max="50" step="0.5">
+        </label>
+        <label class="field">Orientation
+          <select id="orient">
+            <option value="p">Portrait</option>
+            <option value="l">Paysage</option>
+          </select>
+        </label>
+        <label class="field">Ordre
+          <select id="order">
+            <option value="name">Par nom de fichier</option>
+            <option value="added">Dans l'ordre d'ajout</option>
+          </select>
+        </label>
+        <label class="field">Compression du PDF
+          <select id="quality">
+            <option value="96,0.6">Forte (fichier léger)</option>
+            <option value="150,0.8" selected>Moyenne</option>
+            <option value="220,0.92">Faible (meilleure qualité)</option>
+          </select>
+        </label>
+        <button id="go" class="alt" disabled>Télécharger en PDF</button>
+      </div>
+    </details>
+  </main>
+
+  <div class="below">
+    <button id="install" class="alt" hidden>Installer l'application</button>
+    <p id="iosHint" hidden>Pour installer : touchez <strong>Partager</strong>, puis <strong>« Sur l'écran d'accueil »</strong>.</p>
   </div>
 
+  <div id="sheets"></div>
+
 <script>
-const { jsPDF } = window.jspdf;
 const A4 = { w: 210, h: 297 };           // mm, portrait
-const fileInput = document.getElementById('file');
-const drop      = document.getElementById('drop');
-const listEl    = document.getElementById('list');
-const goBtn     = document.getElementById('go');
-const statusEl  = document.getElementById('status');
+const $ = id => document.getElementById(id);
+const fileInput = $('file'), pickBtn = $('pick'), listEl = $('list'), goBtn = $('go'),
+      printBtn = $('print'), clearBtn = $('clear'), statusEl = $('status'),
+      sheets = $('sheets'), card = $('card'), installBtn = $('install');
 
 let files = [];   // {file, url, name}
 
@@ -101,16 +129,18 @@ function addFiles(fileList) {
 }
 
 function render() {
+  const n = files.length;
   listEl.innerHTML = '';
   files.forEach((it, i) => {
     const li = document.createElement('li');
-    li.innerHTML = `<span class="n">${i + 1}</span>
-                    <span class="x" data-i="${i}">×</span>
-                    <img src="${it.url}" alt="">`;
+    li.innerHTML = `<span class="x" data-i="${i}">×</span><img src="${it.url}" alt="">`;
     listEl.appendChild(li);
   });
-  goBtn.disabled = files.length === 0;
-  statusEl.textContent = files.length ? `${files.length} image(s) prête(s).` : '';
+  goBtn.disabled = printBtn.disabled = n === 0;
+  clearBtn.hidden = n === 0;
+  pickBtn.textContent = n ? 'Ajouter des photos' : 'Choisir les photos';
+  pickBtn.classList.toggle('alt', n > 0);
+  statusEl.textContent = n === 0 ? '' : n === 1 ? '1 photo prête' : `${n} photos prêtes`;
 }
 
 listEl.addEventListener('click', e => {
@@ -122,12 +152,22 @@ listEl.addEventListener('click', e => {
   }
 });
 
-drop.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => addFiles(fileInput.files));
-drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', e => {
-  e.preventDefault(); drop.classList.remove('over');
+clearBtn.addEventListener('click', () => {
+  files.forEach(it => URL.revokeObjectURL(it.url));
+  files = [];
+  sheets.innerHTML = '';
+  render();
+});
+
+pickBtn.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  addFiles(fileInput.files);
+  fileInput.value = '';   // so the same photo can be picked again
+});
+document.addEventListener('dragover', e => { e.preventDefault(); card.classList.add('over'); });
+document.addEventListener('dragleave', () => card.classList.remove('over'));
+document.addEventListener('drop', e => {
+  e.preventDefault(); card.classList.remove('over');
   addFiles(e.dataTransfer.files);
 });
 
@@ -140,25 +180,54 @@ function loadImage(url) {
   });
 }
 
+function settings() {
+  const margin = parseFloat($('margin').value) || 0;
+  const orient = $('orient').value;
+  const items = files.slice();
+  if ($('order').value === 'name')
+    items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return { margin, orient, items };
+}
+
+printBtn.addEventListener('click', async () => {
+  printBtn.disabled = true;
+  const { margin, orient, items } = settings();
+  const [w, h] = orient === 'l' ? [A4.h, A4.w] : [A4.w, A4.h];
+  // 1 mm short of the sheet so rounding never spills onto a blank page
+  $('pageCss').textContent =
+    `@page { size: ${w}mm ${h}mm; margin: 0; } .page { aspect-ratio: ${w} / ${h - 1}; }`;
+  sheets.style.setProperty('--m', margin + 'mm');
+  sheets.innerHTML = '';
+  statusEl.textContent = "Préparation de l'impression…";
+  for (const it of items) {
+    const page = document.createElement('div');
+    page.className = 'page';
+    const img = new Image();
+    img.src = it.url;
+    page.appendChild(img);
+    sheets.appendChild(page);
+    await img.decode().catch(() => page.remove());
+  }
+  render();
+  window.print();
+});
+
 goBtn.addEventListener('click', async () => {
+  if (!window.jspdf) { statusEl.textContent = 'PDF indisponible hors ligne.'; return; }
+  const { jsPDF } = window.jspdf;
   goBtn.disabled = true;
-  const margin = parseFloat(document.getElementById('margin').value) || 0;
-  const orient = document.getElementById('orient').value;
-  const order  = document.getElementById('order').value;
-  const [dpi, jpegQ] = document.getElementById('quality').value.split(',').map(Number);
+  const { margin, orient, items } = settings();
+  const [dpi, jpegQ] = $('quality').value.split(',').map(Number);
 
   const pageW = orient === 'l' ? A4.h : A4.w;
   const pageH = orient === 'l' ? A4.w : A4.h;
   const innerW = pageW - 2 * margin;
   const innerH = pageH - 2 * margin;
 
-  let items = files.slice();
-  if (order === 'name') items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-
   const pdf = new jsPDF({ orientation: orient, unit: 'mm', format: 'a4', compress: true });
 
   for (let i = 0; i < items.length; i++) {
-    statusEl.textContent = `Ajout ${i + 1} / ${items.length} : ${items[i].name}`;
+    statusEl.textContent = `Ajout ${i + 1} / ${items.length}`;
     await new Promise(r => setTimeout(r));   // let UI repaint
     try {
       const img = await loadImage(items[i].url);
@@ -185,9 +254,28 @@ goBtn.addEventListener('click', async () => {
   a.href = URL.createObjectURL(blob); a.download = 'images.pdf'; a.click();
   URL.revokeObjectURL(a.href);
   const size = blob.size > 1048576 ? `${(blob.size / 1048576).toFixed(1)} Mo` : `${Math.round(blob.size / 1024)} Ko`;
-  statusEl.textContent = `Terminé — ${items.length} page(s), ${size}.`;
+  statusEl.textContent = `PDF terminé — ${items.length} page(s), ${size}.`;
   goBtn.disabled = false;
 });
+
+// Android/desktop Chrome offer a real install prompt; iPhone only installs from Safari's Share menu.
+let installEvt;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installEvt = e; installBtn.hidden = false;
+});
+installBtn.addEventListener('click', async () => {
+  installEvt.prompt();
+  await installEvt.userChoice;
+  installBtn.hidden = true;
+});
+window.addEventListener('appinstalled', () => { installBtn.hidden = true; });
+
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+              (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+$('iosHint').hidden = !isIOS || installed;
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
