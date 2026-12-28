@@ -45,7 +45,8 @@
   .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
   .field input, .field select { padding: 9px; border: 1px solid #d2d2d7; border-radius: 8px; font-size: 15px; width: 100%; }
-  #go { grid-column: 1 / -1; padding: 12px; font-size: 16px; }
+  #go, .field.wide { grid-column: 1 / -1; }
+  #go { padding: 12px; font-size: 16px; }
   .below { width: 100%; max-width: 520px; margin-top: 16px; text-align: center; font-size: 15px; color: #6e6e73; }
   #install { width: 100%; padding: 14px; font-size: 17px; }
   #sheets { display: none; }
@@ -77,6 +78,12 @@
     <details>
       <summary>Options</summary>
       <div class="controls">
+        <label class="field wide">Impression
+          <select id="mode">
+            <option value="pdf">Par PDF (page exacte)</option>
+            <option value="direct">Directe</option>
+          </select>
+        </label>
         <label class="field">Marge (mm)
           <input id="margin" type="number" value="3" min="0" max="50" step="0.5">
         </label>
@@ -120,10 +127,14 @@ const fileInput = $('file'), pickBtn = $('pick'), listEl = $('list'), goBtn = $(
 
 const ua = navigator.userAgent;
 const isIOS = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-// iPhone browsers add their own margins, link and date when they print a page,
-// so there we hand an exact A4 PDF to the share sheet instead.
-const pdfPrint = isIOS && !!navigator.canShare &&
+// Phone browsers can add their own margins, link and date when they print a page,
+// so by default phones hand an exact A4 PDF to the share sheet instead.
+const canSharePdf = !!navigator.canShare &&
   navigator.canShare({ files: [new File([''], 'photos.pdf', { type: 'application/pdf' })] });
+const modeEl = $('mode');
+modeEl.value = localStorage.getItem('printMode') || (isIOS || /android/i.test(ua) ? 'pdf' : 'direct');
+modeEl.parentElement.hidden = !canSharePdf;
+const pdfPrint = () => canSharePdf && modeEl.value === 'pdf';
 
 let files = [];   // {file, url, name}
 let printFile = null, building = false, buildId = 0;
@@ -158,11 +169,11 @@ function render() {
   showState();
 }
 
-// The print PDF is built ahead of the tap: iOS only opens the share sheet straight from a tap.
+// The print PDF is built ahead of the tap: the share sheet only opens straight from a tap.
 function changed() {
   const id = ++buildId;
   printFile = null;
-  building = pdfPrint && files.length > 0;
+  building = pdfPrint() && files.length > 0;
   render();
   if (!building) return;
   setTimeout(async () => {
@@ -206,6 +217,7 @@ document.addEventListener('drop', e => {
   addFiles(e.dataTransfer.files);
 });
 ['margin', 'orient', 'order'].forEach(id => $(id).addEventListener('change', changed));
+modeEl.addEventListener('change', () => { localStorage.setItem('printMode', modeEl.value); changed(); });
 
 function loadImage(url) {
   return new Promise((res, rej) => {
