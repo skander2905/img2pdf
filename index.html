@@ -105,8 +105,8 @@
   </main>
 
   <div class="below">
-    <button id="install" class="alt" hidden>Installer l'application</button>
-    <p id="iosHint" hidden>Pour installer : touchez <strong>Partager</strong>, puis <strong>« Sur l'écran d'accueil »</strong>.</p>
+    <button id="install" class="alt">Installer l'application</button>
+    <p id="installHelp" hidden></p>
   </div>
 
   <div id="sheets"></div>
@@ -258,22 +258,29 @@ goBtn.addEventListener('click', async () => {
   goBtn.disabled = false;
 });
 
-// Android/desktop Chrome offer a real install prompt; iPhone only installs from Safari's Share menu.
-let installEvt;
-window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault(); installEvt = e; installBtn.hidden = false;
-});
-installBtn.addEventListener('click', async () => {
-  installEvt.prompt();
-  await installEvt.userChoice;
-  installBtn.hidden = true;
-});
-window.addEventListener('appinstalled', () => { installBtn.hidden = true; });
+// Only some browsers (Chrome) offer a real install prompt; elsewhere the button explains the manual steps.
+const ua = navigator.userAgent;
+const isIOS = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+installBtn.hidden = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
-const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
-              (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-$('iosHint').hidden = !isIOS || installed;
+let installEvt;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+installBtn.addEventListener('click', async () => {
+  if (installEvt) {
+    installEvt.prompt();
+    const { outcome } = await installEvt.userChoice;
+    installEvt = null;
+    if (outcome === 'accepted') installBtn.hidden = true;
+    return;
+  }
+  const help = $('installHelp');
+  help.innerHTML =
+    isIOS ? "Touchez <strong>Partager</strong> (le carré avec une flèche), puis <strong>« Sur l'écran d'accueil »</strong>."
+    : /android/i.test(ua) ? "Ouvrez cette page dans <strong>Chrome</strong>, touchez le menu <strong>⋮</strong> en haut à droite, puis <strong>« Ajouter à l'écran d'accueil »</strong>."
+    : "Ouvrez le menu du navigateur, puis choisissez <strong>« Installer »</strong>.";
+  help.hidden = false;
+});
+window.addEventListener('appinstalled', () => { installBtn.hidden = true; $('installHelp').hidden = true; });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
