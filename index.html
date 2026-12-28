@@ -133,8 +133,10 @@ const canSharePdf = !!navigator.canShare &&
   navigator.canShare({ files: [new File([''], 'photos.pdf', { type: 'application/pdf' })] });
 const modeEl = $('mode');
 modeEl.value = localStorage.getItem('printMode') || (isIOS || /android/i.test(ua) ? 'pdf' : 'direct');
-modeEl.parentElement.hidden = !canSharePdf;
-const pdfPrint = () => canSharePdf && modeEl.value === 'pdf';
+// Inside the Android app, the app itself opens the print screen with the PDF.
+const nativePrint = window.AndroidPrint;
+modeEl.parentElement.hidden = !canSharePdf || !!nativePrint;
+const pdfPrint = () => !!nativePrint || (canSharePdf && modeEl.value === 'pdf');
 
 let files = [];   // {file, url, name}
 let printFile = null, building = false, buildId = 0;
@@ -156,7 +158,7 @@ function showState(progress) {
   pickBtn.classList.toggle('alt', n > 0);
   statusEl.textContent = n === 0 ? '' : building ? `Préparation… ${progress || ''}`
     : (n === 1 ? '1 photo prête' : `${n} photos prêtes`) +
-      (printFile ? '. Touchez Imprimer, puis « Imprimer » dans la liste.' : '');
+      (printFile && !nativePrint ? '. Touchez Imprimer, puis « Imprimer » dans la liste.' : '');
 }
 
 function render() {
@@ -267,7 +269,21 @@ async function buildPdf({ margin, orient, items }, dpi, jpegQ, onPage) {
   return pdf.output('blob');
 }
 
+async function printInApp(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  nativePrint.begin();
+  // small pieces: the bridge to the app copies every string it gets
+  for (let i = 0; i < bytes.length; i += 300000) {
+    let bin = '';
+    const part = bytes.subarray(i, i + 300000);
+    for (let j = 0; j < part.length; j += 8192) bin += String.fromCharCode.apply(null, part.subarray(j, j + 8192));
+    nativePrint.chunk(btoa(bin));
+  }
+  nativePrint.print(files.length, $('orient').value === 'l');
+}
+
 printBtn.addEventListener('click', async () => {
+  if (printFile && nativePrint) return printInApp(printFile);
   if (printFile) {
     try { await navigator.share({ files: [printFile] }); return; }
     catch (err) { if (err.name === 'AbortError') return; }   // anything else: use the browser's own print
@@ -317,7 +333,8 @@ const manualSteps = () => say(
   isIOS ? "Touchez <strong>Partager</strong> (le carré avec une flèche), puis <strong>« Sur l'écran d'accueil »</strong>."
   : /android/i.test(ua) ? "Touchez le menu <strong>⋮</strong> du navigateur, puis <strong>« Installer »</strong> ou <strong>« Ajouter à l'écran d'accueil »</strong>."
   : "Ouvrez le menu du navigateur, puis choisissez <strong>« Installer »</strong>.");
-installBtn.hidden = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+installBtn.hidden = !!nativePrint || navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+goBtn.hidden = $('quality').parentElement.hidden = !!nativePrint;
 
 let installEvt, waitTimer, gaveUp;
 window.addEventListener('beforeinstallprompt', e => {
