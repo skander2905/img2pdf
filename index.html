@@ -258,29 +258,44 @@ goBtn.addEventListener('click', async () => {
   goBtn.disabled = false;
 });
 
-// Only some browsers (Chrome) offer a real install prompt; elsewhere the button explains the manual steps.
+// Chrome only hands over its install prompt after ~30 s on the page, so an early tap waits for it.
+// Browsers without the prompt (iPhone, Firefox) can only be installed by hand.
 const ua = navigator.userAgent;
 const isIOS = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const help = $('installHelp');
+const say = html => { help.innerHTML = html; help.hidden = !html; };
+const manualSteps = () => say(
+  isIOS ? "Touchez <strong>Partager</strong> (le carré avec une flèche), puis <strong>« Sur l'écran d'accueil »</strong>."
+  : /android/i.test(ua) ? "Touchez le menu <strong>⋮</strong> du navigateur, puis <strong>« Installer »</strong> ou <strong>« Ajouter à l'écran d'accueil »</strong>."
+  : "Ouvrez le menu du navigateur, puis choisissez <strong>« Installer »</strong>.");
 installBtn.hidden = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
-let installEvt;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+let installEvt, waitTimer, gaveUp;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installEvt = e;
+  if (!waitTimer) return;
+  clearTimeout(waitTimer); waitTimer = 0;
+  installBtn.disabled = false;
+  installBtn.classList.remove('alt');
+  installBtn.textContent = 'Installer maintenant';
+  say("C'est prêt : touchez le bouton.");
+});
 installBtn.addEventListener('click', async () => {
   if (installEvt) {
+    say('');
     installEvt.prompt();
     const { outcome } = await installEvt.userChoice;
     installEvt = null;
     if (outcome === 'accepted') installBtn.hidden = true;
-    return;
+  } else if ('onbeforeinstallprompt' in window && !gaveUp) {
+    installBtn.disabled = true;
+    say('Préparation… patientez quelques secondes.');
+    waitTimer = setTimeout(() => { waitTimer = 0; gaveUp = true; installBtn.disabled = false; manualSteps(); }, 40000);
+  } else {
+    manualSteps();
   }
-  const help = $('installHelp');
-  help.innerHTML =
-    isIOS ? "Touchez <strong>Partager</strong> (le carré avec une flèche), puis <strong>« Sur l'écran d'accueil »</strong>."
-    : /android/i.test(ua) ? "Ouvrez cette page dans <strong>Chrome</strong>, touchez le menu <strong>⋮</strong> en haut à droite, puis <strong>« Ajouter à l'écran d'accueil »</strong>."
-    : "Ouvrez le menu du navigateur, puis choisissez <strong>« Installer »</strong>.";
-  help.hidden = false;
 });
-window.addEventListener('appinstalled', () => { installBtn.hidden = true; $('installHelp').hidden = true; });
+window.addEventListener('appinstalled', () => { installBtn.hidden = true; say(''); });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
