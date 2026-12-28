@@ -118,29 +118,64 @@ const fileInput = $('file'), pickBtn = $('pick'), listEl = $('list'), goBtn = $(
       printBtn = $('print'), clearBtn = $('clear'), statusEl = $('status'),
       sheets = $('sheets'), card = $('card'), installBtn = $('install');
 
+const ua = navigator.userAgent;
+const isIOS = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+// iPhone browsers add their own margins, link and date when they print a page,
+// so there we hand an exact A4 PDF to the share sheet instead.
+const pdfPrint = isIOS && !!navigator.canShare &&
+  navigator.canShare({ files: [new File([''], 'photos.pdf', { type: 'application/pdf' })] });
+
 let files = [];   // {file, url, name}
+let printFile = null, building = false, buildId = 0;
 
 function addFiles(fileList) {
   for (const f of fileList) {
     if (!f.type.startsWith('image/')) continue;
     files.push({ file: f, url: URL.createObjectURL(f), name: f.name });
   }
-  render();
+  changed();
+}
+
+function showState(progress) {
+  const n = files.length;
+  goBtn.disabled = n === 0;
+  printBtn.disabled = n === 0 || building;
+  clearBtn.hidden = n === 0;
+  pickBtn.textContent = n ? 'Ajouter des photos' : 'Choisir les photos';
+  pickBtn.classList.toggle('alt', n > 0);
+  statusEl.textContent = n === 0 ? '' : building ? `Préparation… ${progress || ''}`
+    : (n === 1 ? '1 photo prête' : `${n} photos prêtes`) +
+      (printFile ? '. Touchez Imprimer, puis « Imprimer » dans la liste.' : '');
 }
 
 function render() {
-  const n = files.length;
   listEl.innerHTML = '';
   files.forEach((it, i) => {
     const li = document.createElement('li');
     li.innerHTML = `<span class="x" data-i="${i}">×</span><img src="${it.url}" alt="">`;
     listEl.appendChild(li);
   });
-  goBtn.disabled = printBtn.disabled = n === 0;
-  clearBtn.hidden = n === 0;
-  pickBtn.textContent = n ? 'Ajouter des photos' : 'Choisir les photos';
-  pickBtn.classList.toggle('alt', n > 0);
-  statusEl.textContent = n === 0 ? '' : n === 1 ? '1 photo prête' : `${n} photos prêtes`;
+  showState();
+}
+
+// The print PDF is built ahead of the tap: iOS only opens the share sheet straight from a tap.
+function changed() {
+  const id = ++buildId;
+  printFile = null;
+  building = pdfPrint && files.length > 0;
+  render();
+  if (!building) return;
+  setTimeout(async () => {
+    if (id !== buildId) return;
+    let blob = null;
+    try {
+      blob = await buildPdf(settings(), 200, 0.9, (i, n) => id === buildId && (showState(`${i + 1} / ${n}`), true));
+    } catch (err) { console.error(err); }
+    if (id !== buildId) return;
+    printFile = blob && new File([blob], 'photos.pdf', { type: 'application/pdf' });
+    building = false;
+    showState();
+  }, 300);
 }
 
 listEl.addEventListener('click', e => {
@@ -148,7 +183,7 @@ listEl.addEventListener('click', e => {
     const i = +e.target.dataset.i;
     URL.revokeObjectURL(files[i].url);
     files.splice(i, 1);
-    render();
+    changed();
   }
 });
 
@@ -156,7 +191,7 @@ clearBtn.addEventListener('click', () => {
   files.forEach(it => URL.revokeObjectURL(it.url));
   files = [];
   sheets.innerHTML = '';
-  render();
+  changed();
 });
 
 pickBtn.addEventListener('click', () => fileInput.click());
@@ -170,6 +205,7 @@ document.addEventListener('drop', e => {
   e.preventDefault(); card.classList.remove('over');
   addFiles(e.dataTransfer.files);
 });
+['margin', 'orient', 'order'].forEach(id => $(id).addEventListener('change', changed));
 
 function loadImage(url) {
   return new Promise((res, rej) => {
@@ -189,7 +225,41 @@ function settings() {
   return { margin, orient, items };
 }
 
+// onPage(i, n) returning false cancels the build.
+async function buildPdf({ margin, orient, items }, dpi, jpegQ, onPage) {
+  const { jsPDF } = window.jspdf;
+  const [pageW, pageH] = orient === 'l' ? [A4.h, A4.w] : [A4.w, A4.h];
+  const innerW = pageW - 2 * margin, innerH = pageH - 2 * margin;
+  const px = mm => Math.round(mm / 25.4 * dpi);   // cap resolution so big photos don't bloat the PDF
+  const pdf = new jsPDF({ orientation: orient, unit: 'mm', format: 'a4', compress: true });
+  // One canvas for every page: iOS caps the total canvas memory.
+  const canvas = document.createElement('canvas');
+  canvas.width = px(innerW); canvas.height = px(innerH);
+  const ctx = canvas.getContext('2d');
+  let pages = 0;
+  for (let i = 0; i < items.length; i++) {
+    if (onPage(i, items.length) === false) return null;
+    await new Promise(r => setTimeout(r));   // let UI repaint
+    try {
+      const img = await loadImage(items[i].url);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);  // STRETCH (ratio ignorée)
+      const data = canvas.toDataURL('image/jpeg', jpegQ);
+      if (pages++ > 0) pdf.addPage('a4', orient);
+      pdf.addImage(data, 'JPEG', margin, margin, innerW, innerH);
+    } catch (err) {
+      console.error('Image ignorée', items[i].name, err);
+    }
+  }
+  canvas.width = canvas.height = 0;
+  return pdf.output('blob');
+}
+
 printBtn.addEventListener('click', async () => {
+  if (printFile) {
+    try { await navigator.share({ files: [printFile] }); return; }
+    catch (err) { if (err.name === 'AbortError') return; }   // anything else: use the browser's own print
+  }
   printBtn.disabled = true;
   const { margin, orient, items } = settings();
   const [w, h] = orient === 'l' ? [A4.h, A4.w] : [A4.w, A4.h];
@@ -208,60 +278,27 @@ printBtn.addEventListener('click', async () => {
     sheets.appendChild(page);
     await img.decode().catch(() => page.remove());
   }
-  render();
+  showState();
   window.print();
 });
 
 goBtn.addEventListener('click', async () => {
   if (!window.jspdf) { statusEl.textContent = 'PDF indisponible hors ligne.'; return; }
-  const { jsPDF } = window.jspdf;
   goBtn.disabled = true;
-  const { margin, orient, items } = settings();
+  const cfg = settings();
   const [dpi, jpegQ] = $('quality').value.split(',').map(Number);
-
-  const pageW = orient === 'l' ? A4.h : A4.w;
-  const pageH = orient === 'l' ? A4.w : A4.h;
-  const innerW = pageW - 2 * margin;
-  const innerH = pageH - 2 * margin;
-
-  const pdf = new jsPDF({ orientation: orient, unit: 'mm', format: 'a4', compress: true });
-
-  for (let i = 0; i < items.length; i++) {
-    statusEl.textContent = `Ajout ${i + 1} / ${items.length}`;
-    await new Promise(r => setTimeout(r));   // let UI repaint
-    try {
-      const img = await loadImage(items[i].url);
-      // Draw onto a canvas to normalize format -> JPEG (smaller, universal).
-      const canvas = document.createElement('canvas');
-      // Cap resolution so big images don't bloat the PDF (chosen dpi of inner area).
-      const px = mm => Math.round(mm / 25.4 * dpi);
-      canvas.width = px(innerW); canvas.height = px(innerH);
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);  // STRETCH (ratio ignorée)
-      const data = canvas.toDataURL('image/jpeg', jpegQ);
-      if (i > 0) pdf.addPage('a4', orient);
-      pdf.addImage(data, 'JPEG', margin, margin, innerW, innerH);
-    } catch (err) {
-      console.error('Image ignorée', items[i].name, err);
-    }
-  }
-
-  statusEl.textContent = 'Enregistrement du PDF…';
+  const blob = await buildPdf(cfg, dpi, jpegQ, (i, n) => { statusEl.textContent = `Ajout ${i + 1} / ${n}`; });
   // ponytail: save the blob we already built instead of pdf.save(), which re-serializes the whole doc.
-  const blob = pdf.output('blob');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'images.pdf'; a.click();
   URL.revokeObjectURL(a.href);
   const size = blob.size > 1048576 ? `${(blob.size / 1048576).toFixed(1)} Mo` : `${Math.round(blob.size / 1024)} Ko`;
-  statusEl.textContent = `PDF terminé — ${items.length} page(s), ${size}.`;
+  statusEl.textContent = `PDF terminé — ${cfg.items.length} page(s), ${size}.`;
   goBtn.disabled = false;
 });
 
 // Chrome only hands over its install prompt after ~30 s on the page, so an early tap waits for it.
 // Browsers without the prompt (iPhone, Firefox) can only be installed by hand.
-const ua = navigator.userAgent;
-const isIOS = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const help = $('installHelp');
 const say = html => { help.innerHTML = html; help.hidden = !html; };
 const manualSteps = () => say(
